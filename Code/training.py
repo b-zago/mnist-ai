@@ -32,18 +32,25 @@ if __name__ == "__main__":
         print(f"Epoch {epoch+1}/{epochs} - Accuracy: {acc:.4f}")
 
     # Rysowanie interaktywne
-    print("\nNarysuj cyfrę na ekranie (zamknij okno, aby zakończyć)")
+    print("\nNarysuj cyfrę na ekranie")
     
-    drawing = np.zeros((28, 28))  # Czarne tło
-    fig, ax = plt.subplots(figsize=(6, 6))
-    ax.set_title("Narysuj cyfrę (lewy przycisk myszy), zamknij okno aby przewidzieć")
+    from scipy.ndimage import center_of_mass, shift
+    from matplotlib.widgets import Button
+    
+    drawing = np.zeros((28, 28))
+    fig = plt.figure(figsize=(8, 6))
+    ax = plt.subplot(111)
+    plt.subplots_adjust(bottom=0.2)
+    ax.set_title("Narysuj cyfrę (lewy przycisk myszy)")
     img_plot = ax.imshow(drawing, cmap='gray', vmin=0, vmax=1)
     ax.axis('off')
     
+    # Tekst z predykcją
+    prediction_text = ax.text(14, -2, "", ha='center', fontsize=16, color='blue', weight='bold')
+    
     def on_draw(event):
-        if event.inaxes and event.button == 1:
+        if event.inaxes == ax and event.button == 1:
             x, y = int(event.xdata), int(event.ydata)
-            # Rysuj z gradientem (anti-aliasing) - cieńsza linia
             for dx in range(-1, 2):
                 for dy in range(-1, 2):
                     nx, ny = x + dx, y + dy
@@ -54,40 +61,34 @@ if __name__ == "__main__":
             img_plot.set_data(drawing)
             fig.canvas.draw()
     
+    def predict(event):
+        if np.sum(drawing) > 0:
+            # Centrowanie
+            cy, cx = center_of_mass(drawing)
+            shift_y, shift_x = 14 - cy, 14 - cx
+            drawing_centered = shift(drawing, (shift_y, shift_x), mode='constant')
+            
+            # Predykcja
+            pred = np.argmax(nn.forward(drawing_centered.reshape(1, 784)), axis=1)[0]
+            prediction_text.set_text(f"Predykcja: {pred}")
+            fig.canvas.draw()
+            print(f"Predykcja: {pred}")
+    
+    def clear(event):
+        drawing[:] = 0
+        img_plot.set_data(drawing)
+        prediction_text.set_text("")
+        fig.canvas.draw()
+    
+    # Przyciski
+    ax_predict = plt.axes([0.3, 0.05, 0.2, 0.075])
+    ax_clear = plt.axes([0.55, 0.05, 0.2, 0.075])
+    btn_predict = Button(ax_predict, 'Przewiduj')
+    btn_clear = Button(ax_clear, 'Wyczyść')
+    
+    btn_predict.on_clicked(predict)
+    btn_clear.on_clicked(clear)
+    
     fig.canvas.mpl_connect('button_press_event', on_draw)
     fig.canvas.mpl_connect('motion_notify_event', on_draw)
     plt.show()
-    
-    # Predykcja po zamknięciu okna
-    if np.sum(drawing) > 0:  # Sprawdź czy coś narysowano
-        # Preprocessing jak w MNIST
-        from scipy.ndimage import center_of_mass, shift
-        
-        # 1. Znajdź środek masy i przesuń do centrum
-        cy, cx = center_of_mass(drawing)
-        shift_y, shift_x = 14 - cy, 14 - cx
-        drawing_centered = shift(drawing, (shift_y, shift_x), mode='constant')
-        
-        # 2. Wygładzenie Gaussa (opcjonalne, odkomentuj jeśli potrzebne)
-        # from scipy.ndimage import gaussian_filter
-        # drawing_centered = gaussian_filter(drawing_centered, sigma=0.5)
-        
-        # Pokaż co trafia do sieci
-        fig2, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(12, 4))
-        ax1.imshow(drawing, cmap='gray')
-        ax1.set_title("Oryginalny rysunek")
-        ax1.axis('off')
-        
-        ax2.imshow(drawing_centered, cmap='gray')
-        ax2.set_title("Po centrowaniu")
-        ax2.axis('off')
-        
-        # Dla porównania pokaż przykład z MNIST
-        ax3.imshow(X_test[0].reshape(28, 28), cmap='gray')
-        ax3.set_title(f"Przykład z MNIST (cyfra {y_test[0]})")
-        ax3.axis('off')
-        plt.show()
-        
-        pred = np.argmax(nn.forward(drawing_centered.reshape(1, 784)), axis=1)[0]
-        print(f"\nPredykcja: {pred}")
-        print(f"Min: {drawing_centered.min()}, Max: {drawing_centered.max()}, Mean: {drawing_centered.mean():.3f}")
